@@ -3,6 +3,7 @@
 // at https://raw.githubusercontent.com/rellity/ext/main/index.json:
 //   index.json                     repo index (formatVersion 1) with each bundle's sha256
 //   bundles/<id>-<version>.js      the bundles, named per version so caches never serve a stale one
+// A plugin's optional "icon" (a PNG next to its plugin.json) is listed as iconUrl, served from plugins/.
 // Fails on anything the app would reject, so a broken plugin is never published.
 // `--check` changes nothing and fails if index.json or bundles/ are out of date (used by CI).
 import { createHash } from 'node:crypto';
@@ -43,10 +44,20 @@ export function buildRepo() {
     }
     const keys = new Set(meta.sources.map((s) => s.key));
     for (const s of m.sources) if (!keys.has(s.key)) fail(`source "${s.key}" is not in meta().sources`);
+    // Optional icon: a square PNG next to plugin.json, listed by its path in this repo.
+    let iconUrl;
+    if (m.icon !== undefined) {
+      if (typeof m.icon !== 'string' || !m.icon.endsWith('.png')) fail('"icon" must name a .png file');
+      const iconPath = join(root, 'plugins', dir, m.icon);
+      if (!existsSync(iconPath)) fail(`icon ${m.icon} is missing`);
+      const head = readFileSync(iconPath).subarray(0, 8);
+      if (!head.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) fail(`icon ${m.icon} is not a PNG`);
+      iconUrl = `plugins/${dir}/${m.icon}`;
+    }
     const file = `${BUNDLES}/${m.id}-${m.version}.js`;
     files[file] = bundle;
-    const { bundle: _bundle, ...listing } = m;
-    plugins.push({ ...listing, bundleUrl: file, sha256: createHash('sha256').update(bundle, 'utf8').digest('hex') });
+    const { bundle: _bundle, icon: _icon, ...listing } = m;
+    plugins.push({ ...listing, bundleUrl: file, ...(iconUrl ? { iconUrl } : {}), sha256: createHash('sha256').update(bundle, 'utf8').digest('hex') });
   }
   return { index: { formatVersion: 1, name: 'rnyomi', plugins }, files };
 }
