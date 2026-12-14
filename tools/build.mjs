@@ -1,16 +1,18 @@
 #!/usr/bin/env node
-// Builds the rnyomi plugin repo from plugins/*/plugin.json into dist/:
-//   dist/index.json            repo index (formatVersion 1) with each bundle's sha256
-//   dist/<id>-<version>.js     the bundles, named per version so caches never serve a stale one
-// Fails on anything the app would reject, so a broken plugin never gets published.
+// Builds the rnyomi plugin repo from plugins/*/plugin.json into the repo root, which apps read
+// at https://raw.githubusercontent.com/rellity/ext/main/index.json:
+//   index.json                     repo index (formatVersion 1) with each bundle's sha256
+//   bundles/<id>-<version>.js      the bundles, named per version so caches never serve a stale one
+// Fails on anything the app would reject, so a broken plugin is never published.
+// `--check` changes nothing and fails if index.json or bundles/ are out of date (used by CI).
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const out = join(root, 'dist');
+const BUNDLES = 'bundles';
 const SEMVER = /^\d+\.\d+\.\d+$/;
 const ID = /^[a-z0-9]+(\.[a-z0-9-]+)+$/;
 const MAX_BUNDLE = 5 * 1024 * 1024;
@@ -41,7 +43,7 @@ export function buildRepo() {
     }
     const keys = new Set(meta.sources.map((s) => s.key));
     for (const s of m.sources) if (!keys.has(s.key)) fail(`source "${s.key}" is not in meta().sources`);
-    const file = `${m.id}-${m.version}.js`;
+    const file = `${BUNDLES}/${m.id}-${m.version}.js`;
     files[file] = bundle;
     const { bundle: _bundle, ...listing } = m;
     plugins.push({ ...listing, bundleUrl: file, sha256: createHash('sha256').update(bundle, 'utf8').digest('hex') });
@@ -49,12 +51,30 @@ export function buildRepo() {
   return { index: { formatVersion: 1, name: 'rnyomi', plugins }, files };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** Files the build owns: index.json and everything in bundles/. */
+export function outputs() {
   const { index, files } = buildRepo();
-  rmSync(out, { recursive: true, force: true });
-  mkdirSync(out, { recursive: true });
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(out, name), text);
-  writeFileSync(join(out, 'index.json'), JSON.stringify(index, null, 2) + '\n');
-  writeFileSync(join(out, '.nojekyll'), '');
-  console.log(`dist/: ${index.plugins.map((p) => `${p.id}@${p.version}`).join(', ')}`);
+  return { ...files, 'index.json': JSON.stringify(index, null, 2) + '\n' };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const want = outputs();
+  const dir = join(root, BUNDLES);
+  const have = existsSync(dir) ? readdirSync(dir).map((f) => `${BUNDLES}/${f}`) : [];
+  if (process.argv.includes('--check')) {
+    const stale = [
+      ...Object.entries(want).filter(([f, text]) => !existsSync(join(root, f)) || readFileSync(join(root, f), 'utf8') !== text).map(([f]) => f),
+      ...have.filter((f) => !(f in want)),
+    ];
+    if (stale.length) {
+      console.error(`out of date: ${stale.join(', ')}\nrun: npm run build, then commit index.json and bundles/`);
+      process.exit(1);
+    }
+    console.log('index.json and bundles/ are up to date');
+  } else {
+    for (const f of have) if (!(f in want)) rmSync(join(root, f));
+    mkdirSync(dir, { recursive: true });
+    for (const [f, text] of Object.entries(want)) writeFileSync(join(root, f), text);
+    console.log(`index.json: ${JSON.parse(want['index.json']).plugins.map((p) => `${p.id}@${p.version}`).join(', ')}`);
+  }
 }

@@ -2,9 +2,10 @@
   "name": "rnyomi-ext",
   "private": true,
   "type": "module",
-  "description": "rnyomi plugin repo, published to https://rellity.github.io/ext/index.json",
+  "description": "rnyomi plugin repo: https://raw.githubusercontent.com/rellity/ext/main/index.json",
   "scripts": {
     "build": "node tools/build.mjs",
+    "check": "node tools/build.mjs --check",
     "test": "node --test test/*.test.mjs"
   }
 }

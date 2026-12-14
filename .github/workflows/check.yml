@@ -1,0 +1,21 @@
+name: check
+# Apps read index.json and bundles/ straight from this repo (raw.githubusercontent.com), so main
+# must always hold a tested, up-to-date build.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - run: npm run check
