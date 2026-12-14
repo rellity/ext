@@ -1,0 +1,17 @@
+{
+  "id": "dev.rnyomi.mangafreak",
+  "name": "MangaFreak",
+  "version": "1.0.0",
+  "apiVersion": "1.0.0",
+  "lang": "en",
+  "nsfw": false,
+  "bundle": "mangafreak.js",
+  "icon": "icon.png",
+  "sources": [
+    {
+      "key": "en",
+      "name": "MangaFreak",
+      "lang": "en"
+    }
+  ]
+}

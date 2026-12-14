@@ -1,8 +1,13 @@
 // A small stand-in for rnyomi's plugin host API (docs: rnyomi docs/spec/04-plugin-system.md §4),
 // enough to run a plugin's source methods in node against fixture responses. The real host runs
-// plugins in QuickJS with rate limits, cookies and HTML parsing; this one has no HTML parser.
+// plugins in QuickJS with rate limits and cookies; HTML is parsed with the same libraries it uses.
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+
+import { is as matches, selectAll, selectOne } from 'css-select';
+import { isTag, isText } from 'domhandler';
+import { getAttributeValue, getInnerHTML, getOuterHTML, getParent, textContent } from 'domutils';
+import { parseDocument } from 'htmlparser2';
 
 export class PluginError extends Error {
   constructor(code, message) {
@@ -28,12 +33,12 @@ export function loadPlugin(path, { routes, prefs = {} }) {
         const text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? '');
         if (req.responseType === 'json') {
           try {
-            return { url: url.href, status: r.status ?? 200, headers, body: JSON.parse(text) };
+            return { url: r.url ?? url.href, status: r.status ?? 200, headers, body: JSON.parse(text) };
           } catch {
             throw new PluginError('PARSE', `response from ${url.href} is not JSON`);
           }
         }
-        return { url: url.href, status: r.status ?? 200, headers, body: text };
+        return { url: r.url ?? url.href, status: r.status ?? 200, headers, body: text };
       },
     },
     url: {
@@ -52,9 +57,7 @@ export function loadPlugin(path, { routes, prefs = {} }) {
     log: () => undefined,
     sleep: async () => undefined,
     html: {
-      parse() {
-        throw new Error('fakeHost has no HTML parser; test HTML plugins in the app');
-      },
+      parse: (html, base) => wrap(parseDocument(String(html), { decodeEntities: true, lowerCaseAttributeNames: true }), base ?? undefined),
     },
   };
   const ctx = { host, console };
@@ -78,4 +81,42 @@ export function loadPlugin(path, { routes, prefs = {} }) {
     createSource: (key) => bridge(ctx.plugin.createSource(key)),
   };
   return { plugin, requests };
+}
+
+// Mirrors the host's html API (rnyomi src/data/plugins/host/html.ts and runtime/prelude.ts).
+const collapse = (s) => s.replace(/\s+/g, ' ').trim();
+const tagOrNull = (n, base) => (n && isTag(n) ? wrap(n, base) : null);
+const kids = (n) => ('children' in n ? n.children : []);
+
+function wrap(n, base) {
+  const sibling = (dir) => {
+    let cur = n;
+    do cur = dir === 'next' ? cur.next : cur.prev;
+    while (cur && !isTag(cur));
+    return cur ? wrap(cur, base) : null;
+  };
+  const attr = (name) => (isTag(n) ? (getAttributeValue(n, String(name).toLowerCase()) ?? null) : null);
+  return {
+    select: (css) => selectAll(css, n).map((m) => wrap(m, base)),
+    selectFirst: (css) => tagOrNull(selectOne(css, n), base),
+    is: (css) => isTag(n) && matches(n, css),
+    text: () => collapse(textContent(n)),
+    ownText: () => collapse(kids(n).filter(isText).map((t) => t.data).join(' ')),
+    html: () => getInnerHTML(n, { decodeEntities: false }),
+    outerHtml: () => getOuterHTML(n, { decodeEntities: false }),
+    attr,
+    absUrl(name) {
+      const v = attr(name);
+      if (v === null || v.trim() === '') return null;
+      try {
+        return new URL(v.trim(), base).toString();
+      } catch {
+        return null;
+      }
+    },
+    parent: () => tagOrNull(getParent(n), base),
+    children: () => kids(n).filter(isTag).map((k) => wrap(k, base)),
+    next: () => sibling('next'),
+    prev: () => sibling('prev'),
+  };
 }

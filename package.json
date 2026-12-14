@@ -7,5 +7,11 @@
     "build": "node tools/build.mjs",
     "check": "node tools/build.mjs --check",
     "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "css-select": "^7.0.0",
+    "domhandler": "^6.0.1",
+    "domutils": "^4.1.2",
+    "htmlparser2": "^12.0.0"
   }
 }
